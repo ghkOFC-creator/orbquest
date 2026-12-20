@@ -1,0 +1,2046 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>O Terreiro — A Maldição da Meia-Noite (Update 2.0)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700&display=swap');
+
+    :root {
+      --bg-dark: #070709;
+      --accent-gold: #d4a44e;
+      --accent-red: #9e2a2b;
+      --panel-bg: rgba(12, 11, 14, 0.88);
+    }
+
+    * { box-sizing: border-box; user-select: none; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-dark);
+      color: #e8e4dc;
+      font-family: 'Inter', sans-serif;
+    }
+
+    #game-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .font-horror { font-family: 'Cinzel', serif; }
+
+    /* Cinematic Vignette + Film Grain */
+    .vignette {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(circle at center, transparent 42%, rgba(0, 0, 0, 0.78) 100%);
+      z-index: 5;
+    }
+
+    .grain {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 6;
+      opacity: 0.045;
+      background-image: repeating-radial-gradient(circle at 17% 32%, #fff 0, #000 1px, transparent 2px);
+      background-size: 6px 6px;
+    }
+
+    .panel {
+      background: var(--panel-bg);
+      border: 1px solid rgba(212, 164, 78, 0.28);
+      backdrop-filter: blur(8px);
+      border-radius: 14px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.75);
+    }
+
+    .btn-horror {
+      background: linear-gradient(180deg, rgba(46, 38, 28, 0.92), rgba(22, 18, 15, 0.95));
+      border: 1px solid rgba(212, 164, 78, 0.45);
+      color: #f4ebd9;
+      padding: 12px 20px;
+      border-radius: 10px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      transition: transform 0.12s ease, border-color 0.2s ease, background 0.2s ease;
+      cursor: pointer;
+    }
+    .btn-horror:hover:not(:disabled) {
+      transform: translateY(-1px);
+      border-color: #f0c975;
+      background: linear-gradient(180deg, rgba(72, 54, 34, 0.95), rgba(34, 24, 18, 0.98));
+    }
+    .btn-horror:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .crosshair {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      width: 6px;
+      height: 6px;
+      margin: -3px 0 0 -3px;
+      border-radius: 999px;
+      background: rgba(255, 245, 220, 0.72);
+      pointer-events: none;
+      z-index: 12;
+      transition: transform 0.15s ease, background 0.15s ease;
+    }
+    .crosshair.active {
+      transform: scale(1.9);
+      background: var(--accent-gold);
+      box-shadow: 0 0 10px rgba(212, 164, 78, 0.85);
+    }
+
+    #damage-flash {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(circle, rgba(160, 20, 20, 0) 30%, rgba(160, 20, 20, 0.65) 100%);
+      opacity: 0;
+      transition: opacity 0.25s ease;
+      z-index: 8;
+    }
+    #fade-overlay {
+      position: fixed;
+      inset: 0;
+      background: #000;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 1.1s ease;
+      z-index: 40;
+    }
+
+    .inv-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+      gap: 10px;
+    }
+    .inv-item {
+      padding: 12px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      text-align: center;
+      font-size: 0.82rem;
+      opacity: 0.4;
+    }
+    .inv-item.owned {
+      opacity: 1;
+      border-color: rgba(212, 164, 78, 0.55);
+      background: rgba(212, 164, 78, 0.09);
+    }
+    .inv-icon {
+      font-size: 1.7rem;
+      margin-bottom: 4px;
+    }
+
+    input[type="range"] {
+      accent-color: var(--accent-gold);
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+  <div class="vignette"></div>
+  <div class="grain"></div>
+  <div id="damage-flash"></div>
+  <div id="fade-overlay"></div>
+
+  <!-- HUD (In-Game) -->
+  <div id="hud" class="fixed inset-0 pointer-events-none z-10 hidden">
+    <div id="crosshair" class="crosshair"></div>
+
+    <!-- Objective -->
+    <div class="absolute top-4 left-4 max-w-md panel px-4 py-3">
+      <div class="text-[11px] uppercase tracking-widest text-amber-400/90 font-semibold">Objetivo Atual</div>
+      <div id="objective-text" class="text-sm text-stone-100 mt-1">Explore a estrada e entre pelo portão do terreiro.</div>
+    </div>
+
+    <!-- Controls hint -->
+    <div class="absolute top-4 right-4 panel px-3 py-2 text-[11px] text-stone-300 hidden md:block leading-relaxed">
+      <div><span class="text-amber-400 font-semibold">WASD</span> Mover • <span class="text-amber-400 font-semibold">Shift</span> Correr</div>
+      <div><span class="text-amber-400 font-semibold">Ctrl</span> Agachar • <span class="text-amber-400 font-semibold">E</span> Interagir</div>
+      <div><span class="text-amber-400 font-semibold">F</span> Lanterna • <span class="text-amber-400 font-semibold">I</span> Inventário • <span class="text-amber-400 font-semibold">ESC</span> Pausar</div>
+    </div>
+
+    <!-- Interact Prompt -->
+    <div id="interact-prompt" class="absolute bottom-24 left-1/2 -translate-x-1/2 panel px-5 py-2 text-sm text-amber-200 hidden">
+      Pressione <span class="font-bold text-amber-400">[E]</span> para interagir
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="absolute bottom-36 left-1/2 -translate-x-1/2 panel px-5 py-2.5 text-sm text-stone-100 opacity-0 transition-opacity duration-300 text-center max-w-md"></div>
+
+    <!-- Status Bars -->
+    <div class="absolute bottom-4 left-4 panel px-4 py-3 w-64 space-y-2.5">
+      <div>
+        <div class="flex justify-between text-[11px] uppercase tracking-wider text-stone-300 mb-1">
+          <span>Lanterna [F]</span>
+          <span id="battery-pct">100%</span>
+        </div>
+        <div class="w-full h-2 bg-stone-800 rounded-full overflow-hidden">
+          <div id="battery-bar" class="h-full bg-amber-400 transition-all duration-150" style="width: 100%"></div>
+        </div>
+      </div>
+      <div>
+        <div class="flex justify-between text-[11px] uppercase tracking-wider text-stone-300 mb-1">
+          <span>Fôlego</span>
+          <span id="stamina-pct">100%</span>
+        </div>
+        <div class="w-full h-2 bg-stone-800 rounded-full overflow-hidden">
+          <div id="stamina-bar" class="h-full bg-sky-400 transition-all duration-150" style="width: 100%"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mobile Hint -->
+    <div class="absolute bottom-4 right-4 panel px-3 py-2 text-[11px] text-stone-400 pointer-events-auto cursor-pointer" id="btn-hud-inv">
+      🎒 [I] Inventário
+    </div>
+  </div>
+
+  <!-- MAIN MENU -->
+  <div id="menu-screen" class="fixed inset-0 z-20 flex items-center justify-center p-4 bg-black/40">
+    <div class="panel max-w-lg w-full p-8 text-center">
+      <div class="text-xs tracking-[0.35em] uppercase text-amber-400/90 mb-2">Update 2.0 • Terror 3D Realista</div>
+      <h1 class="font-horror text-4xl md:text-5xl text-stone-100 tracking-wide">O TERREIRO</h1>
+      <p class="font-horror text-sm tracking-[0.22em] text-red-400/90 mt-1 mb-6">A Maldição da Meia-Noite</p>
+      <p class="text-sm text-stone-300 leading-relaxed mb-7">
+        Seu amigo desapareceu em um terreiro isolado durante a madrugada. Investigue o local, reúna os documentos, as 3 relíquias e a oferenda simbólica para quebrar a maldição antes que <span class="text-amber-300 font-semibold">O Observador</span> o alcance.
+      </p>
+      <div class="flex flex-col gap-3">
+        <button id="btn-new-game" class="btn-horror w-full">Novo Jogo</button>
+        <button id="btn-continue" class="btn-horror w-full" disabled>Continuar</button>
+        <button id="btn-open-settings" class="btn-horror w-full">Configurações</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PAUSE MENU -->
+  <div id="pause-screen" class="fixed inset-0 z-20 hidden items-center justify-center p-4 bg-black/60">
+    <div class="panel max-w-sm w-full p-7 text-center space-y-3">
+      <h2 class="font-horror text-2xl text-amber-300 mb-4">Pausado</h2>
+      <button id="btn-resume" class="btn-horror w-full">Retomar</button>
+      <button id="btn-pause-inv" class="btn-horror w-full">Inventário</button>
+      <button id="btn-pause-settings" class="btn-horror w-full">Configurações</button>
+      <button id="btn-save-quit" class="btn-horror w-full">Salvar e Sair</button>
+    </div>
+  </div>
+
+  <!-- SETTINGS SCREEN -->
+  <div id="settings-screen" class="fixed inset-0 z-30 hidden items-center justify-center p-4 bg-black/70">
+    <div class="panel max-w-md w-full p-7 space-y-5">
+      <h2 class="font-horror text-2xl text-amber-300 text-center">Configurações</h2>
+
+      <div class="space-y-1">
+        <div class="flex justify-between text-sm">
+          <label for="setting-volume">Volume Geral</label>
+          <span id="vol-val" class="text-amber-300">75%</span>
+        </div>
+        <input id="setting-volume" type="range" min="0" max="100" value="75" class="w-full" />
+      </div>
+
+      <div class="space-y-1">
+        <div class="flex justify-between text-sm">
+          <label for="setting-sens">Sensibilidade do Mouse</label>
+          <span id="sens-val" class="text-amber-300">1.0x</span>
+        </div>
+        <input id="setting-sens" type="range" min="0.4" max="2.2" step="0.1" value="1.0" class="w-full" />
+      </div>
+
+      <div class="space-y-1">
+        <label for="setting-quality" class="text-sm block">Qualidade Gráfica</label>
+        <select id="setting-quality" class="w-full bg-stone-900 border border-stone-700 rounded-lg px-3 py-2 text-sm text-stone-100">
+          <option value="low">Baixo (Desempenho)</option>
+          <option value="medium" selected>Médio (Equilibrado)</option>
+          <option value="high">Alto (Realista + Sombras)</option>
+        </select>
+      </div>
+
+      <label class="flex items-center justify-between text-sm cursor-pointer pt-1">
+        <span>Chuva Atmosférica</span>
+        <input id="setting-rain" type="checkbox" class="w-5 h-5 accent-amber-400 cursor-pointer" />
+      </label>
+
+      <button id="btn-settings-close" class="btn-horror w-full">Voltar</button>
+    </div>
+  </div>
+
+  <!-- INVENTORY SCREEN -->
+  <div id="inventory-screen" class="fixed inset-0 z-20 hidden items-center justify-center p-4 bg-black/65">
+    <div class="panel max-w-2xl w-full p-7">
+      <div class="flex items-center justify-between mb-5">
+        <h2 class="font-horror text-2xl text-amber-300">Inventário</h2>
+        <button id="btn-inv-close" class="btn-horror px-4 py-2 text-xs">Fechar [ESC]</button>
+      </div>
+      <div id="inv-grid" class="inv-grid"></div>
+    </div>
+  </div>
+
+  <!-- DOCUMENT READER -->
+  <div id="doc-screen" class="fixed inset-0 z-30 hidden items-center justify-center p-4 bg-black/75">
+    <div class="panel max-w-lg w-full p-8 border-amber-500/40">
+      <div class="text-xs uppercase tracking-widest text-amber-400 mb-1">Documento Encontrado</div>
+      <h2 id="doc-title" class="font-horror text-2xl text-stone-100 mb-4"></h2>
+      <p id="doc-body" class="text-sm text-stone-300 leading-relaxed whitespace-pre-line mb-6"></p>
+      <button id="btn-doc-close" class="btn-horror w-full">Guardar e Continuar</button>
+    </div>
+  </div>
+
+  <!-- ENDING SCREEN -->
+  <div id="ending-screen" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/85">
+    <div class="panel max-w-lg w-full p-9 text-center">
+      <div id="ending-tag" class="text-xs tracking-[0.3em] uppercase mb-2"></div>
+      <h2 id="ending-title" class="font-horror text-3xl text-stone-100 mb-4"></h2>
+      <p id="ending-desc" class="text-sm text-stone-300 leading-relaxed mb-7"></p>
+      <button id="btn-ending-menu" class="btn-horror w-full">Voltar ao Menu</button>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const SAVE_KEY = 'o_terreiro_v2_save';
+      const SETTINGS_KEY = 'o_terreiro_v2_settings';
+
+      // ============================================================
+      // 1. SETTINGS & GAME STATE
+      // ============================================================
+      const settings = Object.assign({
+        volume: 0.75,
+        sensitivity: 1.0,
+        quality: 'medium',
+        rain: false
+      }, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'));
+
+      const state = {
+        mode: 'menu', // menu, playing, paused, doc, inventory, ending
+        previousMode: 'menu',
+        flashlightOn: true,
+        battery: 100,
+        stamina: 100,
+        crouching: false,
+        sprinting: false,
+        ignoreMouseFrames: 0,
+        yaw: 0,
+        pitch: 0,
+        velX: 0,
+        velZ: 0,
+        bobTime: 0,
+        stepAccumulator: 0,
+        interactAnimTimer: 0,
+        shakeIntensity: 0,
+        time: 0,
+        keys: {
+          hasShedKey: false,
+          hasSecretKey: false
+        },
+        relics: {
+          lua: false,
+          calice: false,
+          totem: false
+        },
+        hasOffering: false,
+        docsRead: {},
+        eventsTriggered: {},
+        entityState: 'hidden', // hidden, observing, hiding, investigating, chasing, vanishing
+        entityTimer: 0,
+        entityInvestigateTarget: null,
+        candlesOut: false,
+        candlesOutTimer: 0
+      };
+
+      const DOCS = {
+        doc1: {
+          title: 'Bilhete na Entrada',
+          body: 'Se você encontrou isso, não olhe para trás quando ouvir o vento parar.\n\nO terreiro não foi abandonado por causa da estrada — foi selado depois que o antigo guardião quebrou o círculo da meia-noite.\n\nPara libertar quem ficou preso aqui, você precisará dos 4 registros, das 3 relíquias (Lua, Cálice e Totem) e da Oferenda Simbólica.'
+        },
+        doc2: {
+          title: 'Diário da Casa Abandonada',
+          body: 'Dia 14: A porta da frente bateu sozinha outra vez. Eu tranquei a sala secreta no fundo do corredor, mas continuo ouvindo passos na madeira.\n\nO Observador não corre o tempo todo — ele espera. Ele gosta de ficar parado atrás das árvores, observando quem respira rápido demais.'
+        },
+        doc3: {
+          title: 'Registro do Galpão',
+          body: 'Guardei a Chave da Sala Secreta junto às ferramentas antigas.\n\nA galinha que ronda o galpão nunca se afasta da Oferenda Simbólica. Dizem que ela sente quando o ritual está prestes a ser completado.\n\nSem ler todos os documentos antes de ativar o Altar, o selo vira uma prisão.'
+        },
+        doc4: {
+          title: 'Última Página da Sala Secreta',
+          body: 'Eu entendi a verdade tarde demais.\n\nSe alguém ativar o Altar Central sem conhecer o nome dos quatro registros, o Observador não é banido — ele apenas troca de lugar com quem tocou a pedra.\n\nLeve a Lua, o Cálice, o Totem e a Oferenda Simbólica ao Altar somente agora. O amanhecer virá.'
+        }
+      };
+
+      // ============================================================
+      // 2. DOM REFERENCES
+      // ============================================================
+      const canvas = document.getElementById('game-canvas');
+      const hud = document.getElementById('hud');
+      const crosshair = document.getElementById('crosshair');
+      const objectiveText = document.getElementById('objective-text');
+      const interactPrompt = document.getElementById('interact-prompt');
+      const toastEl = document.getElementById('toast');
+      const batteryBar = document.getElementById('battery-bar');
+      const batteryPct = document.getElementById('battery-pct');
+      const staminaBar = document.getElementById('stamina-bar');
+      const staminaPct = document.getElementById('stamina-pct');
+      const damageFlash = document.getElementById('damage-flash');
+      const fadeOverlay = document.getElementById('fade-overlay');
+
+      const menuScreen = document.getElementById('menu-screen');
+      const pauseScreen = document.getElementById('pause-screen');
+      const settingsScreen = document.getElementById('settings-screen');
+      const inventoryScreen = document.getElementById('inventory-screen');
+      const docScreen = document.getElementById('doc-screen');
+      const endingScreen = document.getElementById('ending-screen');
+
+      const btnContinue = document.getElementById('btn-continue');
+      btnContinue.disabled = !localStorage.getItem(SAVE_KEY);
+
+      let toastTimer = null;
+      function showToast(msg, duration = 3400) {
+        toastEl.textContent = msg;
+        toastEl.style.opacity = '1';
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => { toastEl.style.opacity = '0'; }, duration);
+      }
+
+      // ============================================================
+      // 3. PROCEDURAL WEB AUDIO ENGINE
+      // ============================================================
+      class HorrorAudio {
+        constructor() {
+          this.ctx = null;
+          this.masterGain = null;
+          this.rainGain = null;
+          this.initialized = false;
+          this.mutedForEnding = false;
+        }
+
+        init() {
+          if (this.initialized) {
+            if (this.ctx.state === 'suspended') this.ctx.resume();
+            return;
+          }
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          this.ctx = new AudioCtx();
+          this.masterGain = this.ctx.createGain();
+          this.masterGain.gain.value = settings.volume;
+          this.masterGain.connect(this.ctx.destination);
+          this.initialized = true;
+
+          // Low eerie ambient drone
+          const droneOsc = this.ctx.createOscillator();
+          const droneOsc2 = this.ctx.createOscillator();
+          const droneFilter = this.ctx.createBiquadFilter();
+          const droneGain = this.ctx.createGain();
+          droneOsc.type = 'sawtooth';
+          droneOsc.frequency.value = 44;
+          droneOsc2.type = 'triangle';
+          droneOsc2.frequency.value = 65.4;
+          droneFilter.type = 'lowpass';
+          droneFilter.frequency.value = 120;
+          droneGain.gain.value = 0.055;
+          droneOsc.connect(droneFilter);
+          droneOsc2.connect(droneFilter);
+          droneFilter.connect(droneGain);
+          droneGain.connect(this.masterGain);
+          droneOsc.start();
+          droneOsc2.start();
+
+          // Wind ambience
+          const windSize = this.ctx.sampleRate * 2;
+          const windBuf = this.ctx.createBuffer(1, windSize, this.ctx.sampleRate);
+          const wData = windBuf.getChannelData(0);
+          for (let i = 0; i < windSize; i++) wData[i] = Math.random() * 2 - 1;
+          const windSrc = this.ctx.createBufferSource();
+          windSrc.buffer = windBuf;
+          windSrc.loop = true;
+          const windFilter = this.ctx.createBiquadFilter();
+          windFilter.type = 'bandpass';
+          windFilter.frequency.value = 280;
+          windFilter.Q.value = 1.4;
+          const windGain = this.ctx.createGain();
+          windGain.gain.value = 0.032;
+          windSrc.connect(windFilter);
+          windFilter.connect(windGain);
+          windGain.connect(this.masterGain);
+          windSrc.start();
+
+          // Rain ambience
+          const rainSize = this.ctx.sampleRate * 2;
+          const rainBuf = this.ctx.createBuffer(1, rainSize, this.ctx.sampleRate);
+          const rData = rainBuf.getChannelData(0);
+          for (let i = 0; i < rainSize; i++) rData[i] = Math.random() * 2 - 1;
+          const rainSrc = this.ctx.createBufferSource();
+          rainSrc.buffer = rainBuf;
+          rainSrc.loop = true;
+          const rainFilter = this.ctx.createBiquadFilter();
+          rainFilter.type = 'highpass';
+          rainFilter.frequency.value = 1150;
+          this.rainGain = this.ctx.createGain();
+          this.rainGain.gain.value = settings.rain ? 0.06 : 0;
+          rainSrc.connect(rainFilter);
+          rainFilter.connect(this.rainGain);
+          this.rainGain.connect(this.masterGain);
+          rainSrc.start();
+
+          // Occasional distant owl hoot
+          setInterval(() => {
+            if (!this.initialized || this.mutedForEnding || state.mode !== 'playing') return;
+            if (Math.random() < 0.35) this.playOwlHoot();
+          }, 9000);
+        }
+
+        setVolume(v) {
+          settings.volume = v;
+          if (this.masterGain && this.ctx) {
+            this.masterGain.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05);
+          }
+        }
+
+        setRain(enabled) {
+          if (this.rainGain && this.ctx) {
+            this.rainGain.gain.setTargetAtTime(enabled ? 0.06 : 0, this.ctx.currentTime, 0.25);
+          }
+        }
+
+        _panFromPos(pos) {
+          if (!pos || !camera) return { pan: 0, gain: 0.7 };
+          const dx = pos.x - camera.position.x;
+          const dz = pos.z - camera.position.z;
+          const dist = Math.hypot(dx, dz);
+          const right = new THREE.Vector3(Math.cos(state.yaw), 0, -Math.sin(state.yaw));
+          const dir = new THREE.Vector3(dx, 0, dz).normalize();
+          const pan = THREE.MathUtils.clamp(dir.dot(right), -1, 1);
+          const gain = THREE.MathUtils.clamp(1 - dist / 28, 0.08, 1);
+          return { pan, gain };
+        }
+
+        playFootstep(surface = 'dirt') {
+          if (!this.initialized || this.mutedForEnding) return;
+          const t = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = surface === 'wood' ? 'triangle' : 'sine';
+          osc.frequency.setValueAtTime(surface === 'wood' ? 115 : 85, t);
+          osc.frequency.exponentialRampToValueAtTime(38, t + 0.08);
+          gain.gain.setValueAtTime(state.crouching ? 0.06 : state.sprinting ? 0.17 : 0.11, t);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+          osc.connect(gain);
+          gain.connect(this.masterGain);
+          osc.start(t);
+          osc.stop(t + 0.1);
+        }
+
+        playOwlHoot() {
+          if (!this.initialized || this.mutedForEnding) return;
+          const t = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(420, t);
+          osc.frequency.exponentialRampToValueAtTime(360, t + 0.35);
+          gain.gain.setValueAtTime(0.001, t);
+          gain.gain.linearRampToValueAtTime(0.04, t + 0.06);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+          osc.connect(gain);
+          gain.connect(this.masterGain);
+          osc.start(t);
+          osc.stop(t + 0.5);
+        }
+
+        playChickenCluck(pos) {
+          if (!this.initialized || this.mutedForEnding) return;
+          const t = this.ctx.currentTime;
+          const spatial = this._panFromPos(pos);
+          const panner = this.ctx.createStereoPanner();
+          panner.pan.value = spatial.pan;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(640 + Math.random() * 90, t);
+          osc.frequency.exponentialRampToValueAtTime(420, t + 0.09);
+          gain.gain.setValueAtTime(0.08 * spatial.gain, t);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+          osc.connect(gain);
+          gain.connect(panner);
+          panner.connect(this.masterGain);
+          osc.start(t);
+          osc.stop(t + 0.12);
+        }
+
+        playHeavyBreathing() {
+          if (!this.initialized || this.mutedForEnding) return;
+          const t = this.ctx.currentTime;
+          const bufSize = Math.floor(this.ctx.sampleRate * 1.1);
+          const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+          const data = buf.getChannelData(0);
+          for (let i = 0; i < bufSize; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.sin((i / bufSize) * Math.PI);
+          }
+          const src = this.ctx.createBufferSource();
+          src.buffer = buf;
+          const filter = this.ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.value = 520;
+          filter.Q.value = 1.8;
+          const gain = this.ctx.createGain();
+          gain.gain.setValueAtTime(0.28, t);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 1.05);
+          src.connect(filter);
+          filter.connect(gain);
+          gain.connect(this.masterGain);
+          src.start(t);
+        }
+
+        playPickup() {
+          if (!this.initialized) return;
+          const t = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(520, t);
+          osc.frequency.exponentialRampToValueAtTime(780, t + 0.16);
+          gain.gain.setValueAtTime(0.12, t);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+          osc.connect(gain);
+          gain.connect(this.masterGain);
+          osc.start(t);
+          osc.stop(t + 0.22);
+        }
+
+        playDoorCreak(pos) {
+          if (!this.initialized || this.mutedForEnding) return;
+          const t = this.ctx.currentTime;
+          const spatial = this._panFromPos(pos);
+          const panner = this.ctx.createStereoPanner();
+          panner.pan.value = spatial.pan;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(140, t);
+          osc.frequency.linearRampToValueAtTime(92, t + 0.45);
+          gain.gain.setValueAtTime(0.06 * spatial.gain, t);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+          osc.connect(gain);
+          gain.connect(panner);
+          panner.connect(this.masterGain);
+          osc.start(t);
+          osc.stop(t + 0.52);
+        }
+
+        playDoorSlam(pos) {
+          if (!this.initialized || this.mutedForEnding) return;
+          const t = this.ctx.currentTime;
+          const spatial = this._panFromPos(pos);
+          const panner = this.ctx.createStereoPanner();
+          panner.pan.value = spatial.pan;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(110, t);
+          osc.frequency.exponentialRampToValueAtTime(28, t + 0.28);
+          gain.gain.setValueAtTime(0.45 * spatial.gain, t);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+          osc.connect(gain);
+          gain.connect(panner);
+          panner.connect(this.masterGain);
+          osc.start(t);
+          osc.stop(t + 0.36);
+        }
+
+        playWhisperBehind() {
+          if (!this.initialized || this.mutedForEnding) return;
+          const t = this.ctx.currentTime;
+          const bufSize = Math.floor(this.ctx.sampleRate * 0.9);
+          const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+          const data = buf.getChannelData(0);
+          for (let i = 0; i < bufSize; i++) data[i] = (Math.random() * 2 - 1) * Math.sin((i / bufSize) * Math.PI);
+          const src = this.ctx.createBufferSource();
+          src.buffer = buf;
+          const filter = this.ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.setValueAtTime(1600, t);
+          filter.frequency.linearRampToValueAtTime(900, t + 0.85);
+          filter.Q.value = 3.2;
+          const gain = this.ctx.createGain();
+          gain.gain.setValueAtTime(0.22, t);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
+          src.connect(filter);
+          filter.connect(gain);
+          gain.connect(this.masterGain);
+          src.start(t);
+        }
+
+        playScareStinger() {
+          if (!this.initialized) return;
+          const t = this.ctx.currentTime;
+          [110, 116.5, 440, 466].forEach((freq) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(freq, t);
+            osc.frequency.exponentialRampToValueAtTime(freq * 0.6, t + 0.75);
+            gain.gain.setValueAtTime(0.11, t);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + 0.82);
+            osc.connect(gain);
+            gain.connect(this.masterGain);
+            osc.start(t);
+            osc.stop(t + 0.85);
+          });
+        }
+      }
+      const audio = new HorrorAudio();
+
+      // ============================================================
+      // 4. PROCEDURAL PBR TEXTURES
+      // ============================================================
+      function makeTexture(w, h, drawFn, repX = 1, repY = 1) {
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext('2d');
+        drawFn(ctx, w, h);
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(repX, repY);
+        return tex;
+      }
+
+      const textures = {
+        dirt: makeTexture(256, 256, (ctx, w, h) => {
+          ctx.fillStyle = '#241c15';
+          ctx.fillRect(0, 0, w, h);
+          for (let i = 0; i < 2400; i++) {
+            ctx.fillStyle = Math.random() > 0.5 ? 'rgba(56,42,28,0.35)' : 'rgba(18,14,10,0.45)';
+            ctx.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 4, 2 + Math.random() * 4);
+          }
+        }, 18, 18),
+
+        wood: makeTexture(256, 256, (ctx, w, h) => {
+          ctx.fillStyle = '#3b2b1e';
+          ctx.fillRect(0, 0, w, h);
+          for (let y = 0; y < h; y += 32) {
+            ctx.fillStyle = 'rgba(12,8,4,0.45)';
+            ctx.fillRect(0, y, w, 2);
+          }
+          for (let i = 0; i < 900; i++) {
+            ctx.fillStyle = Math.random() > 0.5 ? 'rgba(72,52,34,0.22)' : 'rgba(20,14,9,0.28)';
+            ctx.fillRect(Math.random() * w, Math.random() * h, 18 + Math.random() * 24, 2);
+          }
+        }, 2, 2),
+
+        plaster: makeTexture(256, 256, (ctx, w, h) => {
+          ctx.fillStyle = '#5c564b';
+          ctx.fillRect(0, 0, w, h);
+          for (let i = 0; i < 1600; i++) {
+            ctx.fillStyle = Math.random() > 0.5 ? 'rgba(42,38,32,0.24)' : 'rgba(110,104,92,0.18)';
+            ctx.beginPath();
+            ctx.arc(Math.random() * w, Math.random() * h, 2 + Math.random() * 10, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }, 2, 1),
+
+        rust: makeTexture(128, 128, (ctx, w, h) => {
+          ctx.fillStyle = '#362318';
+          ctx.fillRect(0, 0, w, h);
+          for (let i = 0; i < 400; i++) {
+            ctx.fillStyle = Math.random() > 0.4 ? 'rgba(118,52,24,0.45)' : 'rgba(25,22,20,0.45)';
+            ctx.fillRect(Math.random() * w, Math.random() * h, 3 + Math.random() * 6, 3 + Math.random() * 6);
+          }
+        }, 1, 1),
+
+        bark: makeTexture(128, 256, (ctx, w, h) => {
+          ctx.fillStyle = '#2b2017';
+          ctx.fillRect(0, 0, w, h);
+          for (let i = 0; i < 260; i++) {
+            ctx.fillStyle = i % 2 === 0 ? 'rgba(18,12,8,0.55)' : 'rgba(65,48,34,0.35)';
+            ctx.fillRect(Math.random() * w, Math.random() * h, 3 + Math.random() * 5, 25 + Math.random() * 45);
+          }
+        }, 1, 2),
+
+        skin: makeTexture(256, 256, (ctx, w, h) => {
+          ctx.fillStyle = '#9b9588';
+          ctx.fillRect(0, 0, w, h);
+          for (let i = 0; i < 1600; i++) {
+            ctx.fillStyle = Math.random() > 0.65 ? 'rgba(72,62,56,0.22)' : 'rgba(175,168,155,0.18)';
+            ctx.beginPath();
+            ctx.arc(Math.random() * w, Math.random() * h, 2 + Math.random() * 6, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.strokeStyle = 'rgba(55,40,42,0.38)';
+          ctx.lineWidth = 1.4;
+          for (let v = 0; v < 18; v++) {
+            let vx = Math.random() * w;
+            let vy = Math.random() * h;
+            ctx.beginPath();
+            ctx.moveTo(vx, vy);
+            for (let s = 0; s < 5; s++) {
+              vx += (Math.random() - 0.5) * 35;
+              vy += (Math.random() - 0.5) * 35;
+              ctx.lineTo(vx, vy);
+            }
+            ctx.stroke();
+          }
+        }, 1, 1),
+
+        fabric: makeTexture(128, 128, (ctx, w, h) => {
+          ctx.fillStyle = '#2d1e1e';
+          ctx.fillRect(0, 0, w, h);
+          for (let i = 0; i < 600; i++) {
+            ctx.fillStyle = 'rgba(15,10,10,0.35)';
+            ctx.fillRect(Math.random() * w, Math.random() * h, 2, 8 + Math.random() * 14);
+          }
+        }, 1, 1)
+      };
+
+      // ============================================================
+      // 5. THREE.JS SCENE, RENDERER, LIGHTING & CAMERA
+      // ============================================================
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(settings.quality === 'low' ? 1 : Math.min(window.devicePixelRatio, 2));
+      renderer.shadowMap.enabled = settings.quality === 'high';
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x06080c);
+      scene.fog = new THREE.FogExp2(0x070a10, 0.032);
+
+      const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 140);
+      camera.rotation.order = 'YXZ';
+      camera.position.set(0, 1.72, 42);
+
+      // Ambient & moonlight
+      const hemiLight = new THREE.HemisphereLight(0x4b5f80, 0x1a1510, 0.42);
+      scene.add(hemiLight);
+      const moonLight = new THREE.DirectionalLight(0x88a2cc, 0.55);
+      moonLight.position.set(-22, 36, 18);
+      moonLight.castShadow = true;
+      moonLight.shadow.mapSize.set(1024, 1024);
+      scene.add(moonLight);
+
+      // Player Flashlight
+      const flashlight = new THREE.SpotLight(0xfff1d6, 3.2, 34, Math.PI / 5.2, 0.55, 1.35);
+      flashlight.position.set(0.24, -0.18, -0.25);
+      flashlight.target.position.set(0.15, -0.15, -4);
+      camera.add(flashlight);
+      camera.add(flashlight.target);
+      scene.add(camera);
+
+      // ============================================================
+      // 6. VISIBLE 3D FIRST-PERSON BODY RIG
+      // ============================================================
+      const playerBody = new THREE.Group();
+      const jacketMat = new THREE.MeshStandardMaterial({ color: 0x22262e, roughness: 0.88, bumpMap: textures.fabric, bumpScale: 0.02 });
+      const jeansMat = new THREE.MeshStandardMaterial({ color: 0x1b2838, roughness: 0.92 });
+      const bootMat = new THREE.MeshStandardMaterial({ color: 0x181310, roughness: 0.72 });
+      const handSkinMat = new THREE.MeshStandardMaterial({ color: 0xc8a388, roughness: 0.78 });
+
+      const playerTorso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.62, 0.24), jacketMat);
+      playerTorso.position.set(0, 1.24, 0.14);
+      playerBody.add(playerTorso);
+
+      const legLGroup = new THREE.Group();
+      legLGroup.position.set(-0.13, 0.92, 0.12);
+      const legLMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.072, 0.82, 8), jeansMat);
+      legLMesh.position.y = -0.41;
+      const bootL = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.12, 0.28), bootMat);
+      bootL.position.set(0, -0.85, -0.06);
+      legLGroup.add(legLMesh, bootL);
+
+      const legRGroup = new THREE.Group();
+      legRGroup.position.set(0.13, 0.92, 0.12);
+      const legRMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.072, 0.82, 8), jeansMat);
+      legRMesh.position.y = -0.41;
+      const bootR = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.12, 0.28), bootMat);
+      bootR.position.set(0, -0.85, -0.06);
+      legRGroup.add(legRMesh, bootR);
+      playerBody.add(legLGroup, legRGroup);
+
+      // Right Arm + 3D Flashlight
+      const rightArmGroup = new THREE.Group();
+      rightArmGroup.position.set(0.28, -0.26, -0.18);
+      const rSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.44, 8), jacketMat);
+      rSleeve.rotation.x = Math.PI / 2.2;
+      rSleeve.position.set(0, 0, -0.18);
+      const rHand = new THREE.Mesh(new THREE.SphereGeometry(0.052, 8, 8), handSkinMat);
+      rHand.position.set(0, 0.02, -0.42);
+      const flBody = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.03, 0.22, 10), new THREE.MeshStandardMaterial({ color: 0x1e2024, metalness: 0.75, roughness: 0.35 }));
+      flBody.rotation.x = Math.PI / 2;
+      flBody.position.set(0, 0.04, -0.48);
+      const flLens = new THREE.Mesh(new THREE.CircleGeometry(0.024, 10), new THREE.MeshBasicMaterial({ color: 0xfff3d1 }));
+      flLens.position.set(0, 0.04, -0.591);
+      flLens.rotation.y = Math.PI;
+      rightArmGroup.add(rSleeve, rHand, flBody, flLens);
+      camera.add(rightArmGroup);
+
+      // Left Arm (interaction reach animation)
+      const leftArmGroup = new THREE.Group();
+      leftArmGroup.position.set(-0.28, -0.34, -0.14);
+      const lSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.42, 8), jacketMat);
+      lSleeve.rotation.x = Math.PI / 2.6;
+      lSleeve.position.set(0, 0, -0.16);
+      const lHand = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), handSkinMat);
+      lHand.position.set(0, -0.02, -0.36);
+      leftArmGroup.add(lSleeve, lHand);
+      camera.add(leftArmGroup);
+
+      scene.add(playerBody);
+
+      // ============================================================
+      // 7. WORLD, COLLIDERS, DOORS & INTERACTABLES
+      // ============================================================
+      const colliders = [];
+      const interactables = [];
+      const doors = [];
+      const candleLights = [];
+      const swayFabrics = [];
+
+      function addCollider(x, z, w, d) {
+        colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
+      }
+
+      function checkCollision(x, z, r = 0.42) {
+        if (Math.abs(x) > 48 || z > 48 || z < -32) return true;
+        for (let i = 0; i < colliders.length; i++) {
+          const c = colliders[i];
+          if (x + r > c.minX && x - r < c.maxX && z + r > c.minZ && z - r < c.maxZ) return true;
+        }
+        for (let i = 0; i < doors.length; i++) {
+          const d = doors[i];
+          if (!d.isOpen && Math.abs(x - d.worldX) < 1.1 && Math.abs(z - d.worldZ) < 1.1) return true;
+        }
+        return false;
+      }
+
+      function getSurfaceAt(x, z) {
+        if (x < -10 && x > -24 && Math.abs(z - 4) < 8) return 'wood';
+        if (x > 9 && x < 23 && Math.abs(z - 4) < 7) return 'wood';
+        return 'dirt';
+      }
+
+      // Ground
+      const ground = new THREE.Mesh(
+        new THREE.PlaneGeometry(110, 110),
+        new THREE.MeshStandardMaterial({ map: textures.dirt, roughness: 0.94 })
+      );
+      ground.rotation.x = -Math.PI / 2;
+      ground.receiveShadow = true;
+      scene.add(ground);
+
+      // Wet reflective puddle near Terreiro
+      const puddle = new THREE.Mesh(
+        new THREE.CircleGeometry(3.2, 24),
+        new THREE.MeshStandardMaterial({ color: 0x0b1118, roughness: 0.08, metalness: 0.85, transparent: true, opacity: 0.85 })
+      );
+      puddle.rotation.x = -Math.PI / 2;
+      puddle.position.set(4.5, 0.02, 5.2);
+      scene.add(puddle);
+
+      // Rusted Gate on the road
+      const rustMat = new THREE.MeshStandardMaterial({ map: textures.rust, roughness: 0.72, metalness: 0.65 });
+      [-3.2, 3.2].forEach((gx) => {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.5, 3.6, 0.5), rustMat);
+        post.position.set(gx, 1.8, 28);
+        post.castShadow = true;
+        scene.add(post);
+        addCollider(gx, 28, 0.7, 0.7);
+      });
+      const gateArch = new THREE.Mesh(new THREE.BoxGeometry(6.9, 0.32, 0.32), rustMat);
+      gateArch.position.set(0, 3.55, 28);
+      scene.add(gateArch);
+
+      // Helper: Candle
+      function addCandle(x, y, z, intensity = 1.4, dist = 10) {
+        const wax = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.055, 0.065, 0.24, 8),
+          new THREE.MeshStandardMaterial({ color: 0xefe7d6, roughness: 0.7 })
+        );
+        wax.position.set(x, y, z);
+        scene.add(wax);
+        const flame = new THREE.Mesh(
+          new THREE.SphereGeometry(0.045, 6, 6),
+          new THREE.MeshBasicMaterial({ color: 0xffb347 })
+        );
+        flame.position.set(x, y + 0.16, z);
+        scene.add(flame);
+        const light = new THREE.PointLight(0xffa040, intensity, dist, 1.6);
+        light.position.set(x, y + 0.24, z);
+        scene.add(light);
+        candleLights.push({ light, flame, baseIntensity: intensity, phase: Math.random() * 10 });
+      }
+
+      // Helper: Door
+      function createDoor(x, z, rotY, label, opts = {}) {
+        const pivot = new THREE.Group();
+        pivot.position.set(x, 0, z);
+        pivot.rotation.y = rotY;
+        const doorMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(1.75, 2.55, 0.14),
+          new THREE.MeshStandardMaterial({ map: textures.wood, roughness: 0.86 })
+        );
+        doorMesh.position.set(0.875, 1.275, 0);
+        doorMesh.castShadow = true;
+        pivot.add(doorMesh);
+        scene.add(pivot);
+
+        const doorObj = {
+          pivot,
+          worldX: x + Math.cos(rotY) * 0.875,
+          worldZ: z - Math.sin(rotY) * 0.875,
+          baseRot: rotY,
+          isOpen: false,
+          locked: Boolean(opts.locked),
+          keyProp: opts.keyProp || null
+        };
+        doors.push(doorObj);
+
+        interactables.push({
+          mesh: doorMesh,
+          label,
+          onInteract: () => {
+            if (doorObj.locked) {
+              if (doorObj.keyProp && state.keys[doorObj.keyProp]) {
+                doorObj.locked = false;
+                audio.playPickup();
+                showToast('Porta destrancada!');
+              } else {
+                audio.playDoorCreak(doorObj.pivot.position);
+                showToast('Trancada. Você precisa encontrar a chave.');
+                return;
+              }
+            }
+            doorObj.isOpen = !doorObj.isOpen;
+            audio.playDoorCreak(doorObj.pivot.position);
+          }
+        });
+        return doorObj;
+      }
+
+      // Helper: Pickup
+      function addPickup(x, y, z, color, geo, label, kind, id, onPickup) {
+        const mat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.35, roughness: 0.35, metalness: 0.45 });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(x, y, z);
+        scene.add(mesh);
+
+        const item = {
+          mesh,
+          label,
+          kind,
+          id,
+          picked: false,
+          onInteract: () => {
+            if (item.picked) return;
+            item.picked = true;
+            mesh.visible = false;
+            onPickup();
+            updateObjective();
+          }
+        };
+        interactables.push(item);
+        return item;
+      }
+
+      // ------------------------------------------------------------
+      // TERREIRO PAVILION & ALTAR CENTRAL
+      // ------------------------------------------------------------
+      const stoneMat = new THREE.MeshStandardMaterial({ map: textures.plaster, roughness: 0.9 });
+      const pavWoodMat = new THREE.MeshStandardMaterial({ map: textures.wood, roughness: 0.9, bumpMap: textures.wood, bumpScale: 0.04 });
+      const fabricMat = new THREE.MeshStandardMaterial({ map: textures.fabric, roughness: 0.95, side: THREE.DoubleSide });
+
+      const altarBase = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.0, 1.6), stoneMat);
+      altarBase.position.set(0, 0.5, 0);
+      altarBase.castShadow = true;
+      scene.add(altarBase);
+      addCollider(0, 0, 2.8, 1.8);
+
+      const altarCircle = new THREE.Mesh(
+        new THREE.RingGeometry(2.8, 3.15, 36),
+        new THREE.MeshBasicMaterial({ color: 0xd4a44e, side: THREE.DoubleSide, transparent: true, opacity: 0.55 })
+      );
+      altarCircle.rotation.x = -Math.PI / 2;
+      altarCircle.position.y = 0.03;
+      scene.add(altarCircle);
+
+      interactables.push({
+        mesh: altarBase,
+        label: 'Ativar Altar Central',
+        onInteract: () => interactAltar()
+      });
+
+      const redRitualLight = new THREE.PointLight(0xb8241c, 1.25, 17, 1.7);
+      redRitualLight.position.set(0, 2.8, 0);
+      scene.add(redRitualLight);
+
+      addCandle(-0.9, 1.12, 0.5, 1.8, 12);
+      addCandle(0.9, 1.12, 0.5, 1.8, 12);
+      addCandle(0, 1.12, -0.5, 1.5, 10);
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2;
+        addCandle(Math.cos(ang) * 7.2, 0.12, Math.sin(ang) * 7.2, 1.25, 9);
+      }
+
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2 + Math.PI / 6;
+        const px = Math.cos(ang) * 8.1;
+        const pz = Math.sin(ang) * 8.1;
+        const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 4.4, 8), pavWoodMat);
+        pillar.position.set(px, 2.2, pz);
+        pillar.castShadow = true;
+        scene.add(pillar);
+        addCollider(px, pz, 0.5, 0.5);
+
+        const banner = new THREE.Mesh(new THREE.PlaneGeometry(0.65, 1.8), fabricMat);
+        banner.position.set(px * 0.93, 3.1, pz * 0.93);
+        banner.lookAt(0, 3.1, 0);
+        scene.add(banner);
+        swayFabrics.push({ mesh: banner, baseRotX: banner.rotation.x, phase: i * 1.1 });
+      }
+
+      const roofRing = new THREE.Mesh(new THREE.TorusGeometry(8.1, 0.22, 6, 6), pavWoodMat);
+      roofRing.rotation.x = Math.PI / 2;
+      roofRing.rotation.z = Math.PI / 6;
+      roofRing.position.y = 4.35;
+      scene.add(roofRing);
+
+      // Clay pots & statues
+      const clayMat = new THREE.MeshStandardMaterial({ color: 0x7a432c, roughness: 0.85 });
+      [[-5.2, 3.2], [5.4, -3.1], [-4.8, -4.4], [4.6, 4.5]].forEach(([cx, cz]) => {
+        const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.18, 0.52, 10), clayMat);
+        pot.position.set(cx, 0.26, cz);
+        scene.add(pot);
+      });
+      [[-6.8, 0], [6.8, 0]].forEach(([sx, sz]) => {
+        const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.7, 0.9), stoneMat);
+        plinth.position.set(sx, 0.35, sz);
+        const bust = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.15, 6), stoneMat);
+        bust.position.set(sx, 1.28, sz);
+        scene.add(plinth, bust);
+      });
+
+      // Smoke plumes around altar
+      const smokeGeo = new THREE.BufferGeometry();
+      const smokeCount = 55;
+      const smokePos = new Float32Array(smokeCount * 3);
+      for (let i = 0; i < smokeCount; i++) {
+        smokePos[i * 3] = (Math.random() - 0.5) * 4.5;
+        smokePos[i * 3 + 1] = 0.4 + Math.random() * 4.2;
+        smokePos[i * 3 + 2] = (Math.random() - 0.5) * 4.5;
+      }
+      smokeGeo.setAttribute('position', new THREE.BufferAttribute(smokePos, 3));
+      const smokeParticles = new THREE.Points(
+        smokeGeo,
+        new THREE.PointsMaterial({ color: 0x8f887d, size: 0.45, transparent: true, opacity: 0.24 })
+      );
+      scene.add(smokeParticles);
+
+      // ------------------------------------------------------------
+      // ABANDONED HOUSE (West) — Corridor + Secret Locked Room
+      // ------------------------------------------------------------
+      const houseX = -17, houseZ = 4;
+      const wallMat = new THREE.MeshStandardMaterial({ map: textures.plaster, roughness: 0.92 });
+      const houseFloor = new THREE.Mesh(new THREE.BoxGeometry(12, 0.14, 14), pavWoodMat);
+      houseFloor.position.set(houseX, 0.05, houseZ);
+      scene.add(houseFloor);
+      const houseRoof = new THREE.Mesh(new THREE.BoxGeometry(12.6, 0.3, 14.6), pavWoodMat);
+      houseRoof.position.set(houseX, 3.6, houseZ);
+      scene.add(houseRoof);
+
+      function addWall(x, z, w, d) {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, 3.5, d), wallMat);
+        mesh.position.set(x, 1.75, z);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        scene.add(mesh);
+        addCollider(x, z, w, d);
+      }
+      // Outer walls
+      addWall(houseX - 6, houseZ, 0.35, 14);
+      addWall(houseX, houseZ - 7, 12, 0.35);
+      addWall(houseX, houseZ + 7, 12, 0.35);
+      // Front wall with doorway
+      addWall(houseX + 6, houseZ - 4, 0.35, 6);
+      addWall(houseX + 6, houseZ + 4, 0.35, 6);
+      const houseFrontDoor = createDoor(houseX + 6, houseZ - 0.875, Math.PI / 2, 'Abrir/Fechar Porta da Casa');
+
+      // Internal secret room partition
+      addWall(houseX - 2.5, houseZ - 3.6, 7, 0.3);
+      addWall(houseX + 1, houseZ - 5.2, 0.3, 3.4);
+      createDoor(houseX - 1.2, houseZ - 3.6, 0, 'Porta da Sala Secreta', { locked: true, keyProp: 'hasSecretKey' });
+
+      // ------------------------------------------------------------
+      // DARK SHED / GALPÃO (East)
+      // ------------------------------------------------------------
+      const shedX = 16, shedZ = 4;
+      const shedFloor = new THREE.Mesh(new THREE.BoxGeometry(10, 0.14, 10), pavWoodMat);
+      shedFloor.position.set(shedX, 0.05, shedZ);
+      scene.add(shedFloor);
+      const shedRoof = new THREE.Mesh(new THREE.BoxGeometry(10.6, 0.28, 10.6), rustMat);
+      shedRoof.position.set(shedX, 3.2, shedZ);
+      scene.add(shedRoof);
+      addWall(shedX + 5, shedZ, 0.3, 10);
+      addWall(shedX, shedZ - 5, 10, 0.3);
+      addWall(shedX, shedZ + 5, 10, 0.3);
+      addWall(shedX - 5, shedZ - 3, 0.3, 4);
+      addWall(shedX - 5, shedZ + 3, 0.3, 4);
+      createDoor(shedX - 5, shedZ - 0.875, Math.PI / 2, 'Porta do Galpão', { locked: true, keyProp: 'hasShedKey' });
+
+      // ------------------------------------------------------------
+      // FOREST TREES AROUND ROAD & TERREIRO
+      // ------------------------------------------------------------
+      const barkMat = new THREE.MeshStandardMaterial({ map: textures.bark, roughness: 0.95 });
+      const leafMat = new THREE.MeshStandardMaterial({ color: 0x162417, roughness: 0.92 });
+      function addTree(x, z, scale = 1) {
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.26 * scale, 0.4 * scale, 4.6 * scale, 7), barkMat);
+        trunk.position.set(x, 2.3 * scale, z);
+        const crown = new THREE.Mesh(new THREE.ConeGeometry(2.2 * scale, 5.2 * scale, 7), leafMat);
+        crown.position.set(x, 5.8 * scale, z);
+        scene.add(trunk, crown);
+        addCollider(x, z, 0.9 * scale, 0.9 * scale);
+      }
+
+      for (let z = 38; z >= 12; z -= 6.5) {
+        addTree(-6.5 - Math.random() * 4, z, 0.9 + Math.random() * 0.4);
+        addTree(6.5 + Math.random() * 4, z, 0.9 + Math.random() * 0.4);
+      }
+      for (let i = 0; i < 36; i++) {
+        const ang = (i / 36) * Math.PI * 2;
+        const rad = 24 + Math.random() * 16;
+        const tx = Math.cos(ang) * rad;
+        const tz = Math.sin(ang) * rad;
+        if (Math.abs(tx) < 5 && tz > 10) continue;
+        addTree(tx, tz, 0.85 + Math.random() * 0.55);
+      }
+
+      // ------------------------------------------------------------
+      // ANIMATED 3D CHICKEN & SYMBOLIC OFFERING
+      // ------------------------------------------------------------
+      const chickenGroup = new THREE.Group();
+      const featherMat = new THREE.MeshStandardMaterial({ color: 0xe6dfd3, roughness: 0.85 });
+      const combMat = new THREE.MeshStandardMaterial({ color: 0xa82020, roughness: 0.65 });
+      const beakMat = new THREE.MeshStandardMaterial({ color: 0xd99b26, roughness: 0.55 });
+      const cBody = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), featherMat);
+      cBody.scale.set(0.85, 0.78, 1.2);
+      cBody.position.y = 0.28;
+      const cHead = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), featherMat);
+      cHead.position.set(0, 0.48, 0.22);
+      const cComb = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.08, 0.12), combMat);
+      cComb.position.set(0, 0.58, 0.22);
+      const cBeak = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.1, 6), beakMat);
+      cBeak.rotation.x = Math.PI / 2;
+      cBeak.position.set(0, 0.46, 0.34);
+      const cTail = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.22, 6), featherMat);
+      cTail.rotation.x = -Math.PI / 3;
+      cTail.position.set(0, 0.42, -0.28);
+      chickenGroup.add(cBody, cHead, cComb, cBeak, cTail);
+      chickenGroup.position.set(11.5, 0, -2.5);
+      scene.add(chickenGroup);
+      let chickenAngle = 0;
+      let chickenCluckTimer = 3.5;
+
+      // ------------------------------------------------------------
+      // PICKUPS: DOCUMENTS, KEYS, RELICS, OFFERING & BATTERIES
+      // ------------------------------------------------------------
+      const docGeo = new THREE.BoxGeometry(0.42, 0.04, 0.54);
+      addPickup(1.6, 0.55, 25.5, 0xf2e4c4, docGeo, 'Ler Bilhete na Entrada', 'doc', 'doc1', () => openDoc('doc1'));
+      addPickup(houseX + 3.2, 0.65, houseZ + 3.5, 0xf2e4c4, docGeo, 'Ler Diário da Casa', 'doc', 'doc2', () => openDoc('doc2'));
+      addPickup(shedX + 2.2, 0.85, shedZ - 2.5, 0xf2e4c4, docGeo, 'Ler Registro do Galpão', 'doc', 'doc3', () => openDoc('doc3'));
+      addPickup(houseX - 3.6, 0.85, houseZ - 5.6, 0xf2e4c4, docGeo, 'Ler Última Página', 'doc', 'doc4', () => openDoc('doc4'));
+
+      // Keys
+      addPickup(houseX + 1.5, 0.65, houseZ + 5.2, 0xffd166, new THREE.TorusGeometry(0.14, 0.04, 6, 12), 'Pegar Chave do Galpão', 'key', 'shedKey', () => {
+        state.keys.hasShedKey = true;
+        audio.playPickup();
+        showToast('Chave do Galpão obtida!');
+      });
+      addPickup(shedX + 3.4, 0.85, shedZ + 3.2, 0xffa62b, new THREE.TorusGeometry(0.14, 0.04, 6, 12), 'Pegar Chave da Sala Secreta', 'key', 'secretKey', () => {
+        state.keys.hasSecretKey = true;
+        audio.playPickup();
+        showToast('Chave da Sala Secreta obtida!');
+      });
+
+      // 3 Relics
+      addPickup(-3.8, 0.5, -6.5, 0x9fd3ff, new THREE.OctahedronGeometry(0.22, 0), 'Pegar Amuleto da Lua', 'relic', 'lua', () => {
+        state.relics.lua = true;
+        audio.playPickup();
+        showToast('Relíquia obtida: Amuleto da Lua!');
+      });
+      addPickup(shedX - 1.5, 0.85, shedZ + 3.5, 0xe8a87c, new THREE.CylinderGeometry(0.16, 0.1, 0.34, 10), 'Pegar Cálice de Barro', 'relic', 'calice', () => {
+        state.relics.calice = true;
+        audio.playPickup();
+        showToast('Relíquia obtida: Cálice de Barro!');
+      });
+      addPickup(houseX - 4.2, 0.85, houseZ - 5.1, 0x8cd98c, new THREE.ConeGeometry(0.18, 0.48, 6), 'Pegar Totem da Raiz', 'relic', 'totem', () => {
+        state.relics.totem = true;
+        audio.playPickup();
+        showToast('Relíquia obtida: Totem da Raiz!');
+      });
+
+      // Symbolic Offering (non-graphic)
+      addPickup(12.2, 0.42, -3.5, 0xd4a44e, new THREE.OctahedronGeometry(0.24, 1), 'Coletar Oferenda Simbólica', 'offering', 'offering', () => {
+        state.hasOffering = true;
+        audio.playPickup();
+        audio.playChickenCluck(chickenGroup.position);
+        showToast('Oferenda Simbólica obtida!');
+      });
+
+      // Flashlight Batteries
+      addPickup(houseX + 4.2, 0.4, houseZ - 5.2, 0x4fd1ff, new THREE.CylinderGeometry(0.08, 0.08, 0.28, 10), 'Recarregar Bateria', 'battery', 'bat1', () => {
+        state.battery = Math.min(100, state.battery + 60);
+        audio.playPickup();
+        showToast('Bateria da lanterna recarregada (+60%)');
+      });
+      addPickup(shedX + 3.6, 0.6, shedZ - 3.6, 0x4fd1ff, new THREE.CylinderGeometry(0.08, 0.08, 0.28, 10), 'Recarregar Bateria', 'battery', 'bat2', () => {
+        state.battery = Math.min(100, state.battery + 60);
+        audio.playPickup();
+        showToast('Bateria da lanterna recarregada (+60%)');
+      });
+
+      // Floating Dust / Fireflies
+      const pCount = settings.quality === 'low' ? 90 : 220;
+      const pGeo = new THREE.BufferGeometry();
+      const pPos = new Float32Array(pCount * 3);
+      for (let i = 0; i < pCount; i++) {
+        pPos[i * 3] = (Math.random() - 0.5) * 60;
+        pPos[i * 3 + 1] = 0.5 + Math.random() * 7;
+        pPos[i * 3 + 2] = (Math.random() - 0.5) * 60;
+      }
+      pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+      const particles = new THREE.Points(
+        pGeo,
+        new THREE.PointsMaterial({ color: 0xe6c173, size: 0.14, transparent: true, opacity: 0.55 })
+      );
+      scene.add(particles);
+
+      // Optional Rain
+      const rainCount = 900;
+      const rainGeo = new THREE.BufferGeometry();
+      const rainPos = new Float32Array(rainCount * 3);
+      for (let i = 0; i < rainCount; i++) {
+        rainPos[i * 3] = (Math.random() - 0.5) * 52;
+        rainPos[i * 3 + 1] = Math.random() * 20;
+        rainPos[i * 3 + 2] = (Math.random() - 0.5) * 52;
+      }
+      rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+      const rainSystem = new THREE.Points(
+        rainGeo,
+        new THREE.PointsMaterial({ color: 0x9ab3d1, size: 0.08, transparent: true, opacity: 0.55 })
+      );
+      rainSystem.visible = Boolean(settings.rain);
+      scene.add(rainSystem);
+
+      // ============================================================
+      // 8. ENTITY — "O OBSERVADOR" (REDESIGNED 2.0)
+      // ============================================================
+      const entityGroup = new THREE.Group();
+      const eSkinMat = new THREE.MeshStandardMaterial({
+        map: textures.skin,
+        bumpMap: textures.skin,
+        bumpScale: 0.04,
+        roughness: 0.78,
+        metalness: 0.06
+      });
+      const eCloakMat = new THREE.MeshStandardMaterial({ map: textures.fabric, roughness: 0.96, side: THREE.DoubleSide });
+      const eyeSocketMat = new THREE.MeshBasicMaterial({ color: 0x050507 });
+      const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffd7a3 });
+
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 1.45, 10), eSkinMat);
+      torso.position.set(0, 1.85, 0.08);
+      torso.rotation.x = 0.22;
+      entityGroup.add(torso);
+
+      for (let r = 0; r < 4; r++) {
+        const rib = new THREE.Mesh(new THREE.TorusGeometry(0.22 - r * 0.015, 0.028, 6, 10, Math.PI), eSkinMat);
+        rib.position.set(0, 1.7 + r * 0.14, 0.18);
+        rib.rotation.x = Math.PI / 2 + 0.18;
+        entityGroup.add(rib);
+      }
+
+      const shred = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.58, 1.15, 9, 1, true), eCloakMat);
+      shred.position.set(0, 0.95, 0);
+      entityGroup.add(shred);
+
+      const eLegL = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.045, 1.25, 7), eSkinMat);
+      eLegL.position.set(-0.16, 0.62, 0);
+      const eLegR = eLegL.clone();
+      eLegR.position.x = 0.18;
+      entityGroup.add(eLegL, eLegR);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 12), eSkinMat);
+      head.scale.set(0.84, 1.32, 0.88);
+      head.position.set(0.04, 2.75, 0.22);
+      entityGroup.add(head);
+
+      const socketL = new THREE.Mesh(new THREE.SphereGeometry(0.068, 8, 8), eyeSocketMat);
+      socketL.position.set(-0.06, 2.8, 0.41);
+      const socketR = socketL.clone();
+      socketR.position.x = 0.12;
+      const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.024, 6, 6), eyeMat);
+      eyeL.position.set(-0.06, 2.8, 0.465);
+      const eyeR = eyeL.clone();
+      eyeR.position.x = 0.12;
+      entityGroup.add(socketL, socketR, eyeL, eyeR);
+
+      const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.032, 2.05, 7), eSkinMat);
+      armL.position.set(-0.38, 1.48, 0.12);
+      armL.rotation.z = 0.15;
+      const armR = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.032, 2.25, 7), eSkinMat);
+      armR.position.set(0.38, 1.38, 0.14);
+      armR.rotation.z = -0.18;
+      entityGroup.add(armL, armR);
+
+      entityGroup.visible = false;
+      entityGroup.position.set(0, 0, -25);
+      scene.add(entityGroup);
+
+      function showEntityAt(x, z, mode = 'observing', duration = 5) {
+        entityGroup.position.set(x, 0, z);
+        entityGroup.visible = true;
+        state.entityState = mode;
+        state.entityTimer = duration;
+        audio.playScareStinger();
+      }
+
+      function hideEntity() {
+        entityGroup.visible = false;
+        state.entityState = 'hidden';
+      }
+
+      // ============================================================
+      // 9. UI, OBJECTIVES, SAVE/LOAD & ENDINGS
+      // ============================================================
+      function updateObjective() {
+        const docs = Object.keys(state.docsRead).length;
+        const relics = Object.values(state.relics).filter(Boolean).length;
+        const off = state.hasOffering ? 1 : 0;
+        if (relics < 3 || !state.hasOffering) {
+          objectiveText.textContent = `Relíquias: ${relics}/3 • Oferenda: ${off}/1 • Documentos: ${docs}/4`;
+        } else if (docs < 4) {
+          objectiveText.textContent = `Itens reunidos! Atenção: faltam documentos (${docs}/4) antes do Altar.`;
+        } else {
+          objectiveText.textContent = `Tudo pronto! Leve as 3 Relíquias e a Oferenda ao Altar Central.`;
+        }
+      }
+
+      function renderInventory() {
+        const grid = document.getElementById('inv-grid');
+        const items = [
+          { icon: '🔑', name: 'Chave do Galpão', owned: state.keys.hasShedKey },
+          { icon: '🗝️', name: 'Chave da Sala Secreta', owned: state.keys.hasSecretKey },
+          { icon: '🌙', name: 'Amuleto da Lua', owned: state.relics.lua },
+          { icon: '🏺', name: 'Cálice de Barro', owned: state.relics.calice },
+          { icon: '🪵', name: 'Totem da Raiz', owned: state.relics.totem },
+          { icon: '🎁', name: 'Oferenda Simbólica', owned: state.hasOffering },
+          { icon: '📜', name: `Documentos (${Object.keys(state.docsRead).length}/4)`, owned: Object.keys(state.docsRead).length > 0 }
+        ];
+        grid.innerHTML = items.map(it =>
+          `<div class="inv-item ${it.owned ? 'owned' : ''}">
+            <div class="inv-icon">${it.icon}</div>
+            <div>${it.name}</div>
+          </div>`
+        ).join('');
+      }
+
+      function openDoc(docId) {
+        const doc = DOCS[docId];
+        if (!doc) return;
+        state.docsRead[docId] = true;
+        document.getElementById('doc-title').textContent = doc.title;
+        document.getElementById('doc-body').textContent = doc.body;
+        state.mode = 'doc';
+        document.exitPointerLock?.();
+        docScreen.classList.remove('hidden');
+        docScreen.classList.add('flex');
+        audio.playPickup();
+        updateObjective();
+      }
+
+      function interactAltar() {
+        const relics = Object.values(state.relics).filter(Boolean).length;
+        const docs = Object.keys(state.docsRead).length;
+        if (relics < 3 || !state.hasOffering) {
+          showToast(`O Altar exige as 3 relíquias (${relics}/3) e a Oferenda Simbólica (${state.hasOffering ? 1 : 0}/1).`);
+          return;
+        }
+        if (docs >= 4) {
+          triggerGoodEnding();
+        } else {
+          triggerBadEnding('altar');
+        }
+      }
+
+      function triggerGoodEnding() {
+        state.mode = 'ending';
+        document.exitPointerLock?.();
+        hideEntity();
+        fadeOverlay.style.opacity = '1';
+        setTimeout(() => {
+          document.getElementById('ending-tag').textContent = 'Final Bom';
+          document.getElementById('ending-tag').className = 'text-xs tracking-[0.3em] uppercase mb-2 text-amber-400';
+          document.getElementById('ending-title').textContent = 'A Libertação';
+          document.getElementById('ending-desc').textContent = 'Com os quatro registros compreendidos, as três relíquias e a Oferenda Simbólica sobre o Altar, a névoa se dissipa. O Observador desaparece e os primeiros raios do amanhecer iluminam a estrada de volta para casa.';
+          endingScreen.classList.remove('hidden');
+          endingScreen.classList.add('flex');
+          fadeOverlay.style.opacity = '0';
+          hud.classList.add('hidden');
+          localStorage.removeItem(SAVE_KEY);
+          btnContinue.disabled = true;
+        }, 900);
+      }
+
+      function triggerBadEnding(reason) {
+        state.mode = 'ending';
+        document.exitPointerLock?.();
+        audio.mutedForEnding = true;
+        audio.playScareStinger();
+        damageFlash.style.opacity = '1';
+        fadeOverlay.style.opacity = '1';
+        setTimeout(() => {
+          document.getElementById('ending-tag').textContent = 'Final Ruim';
+          document.getElementById('ending-tag').className = 'text-xs tracking-[0.3em] uppercase mb-2 text-red-500';
+          document.getElementById('ending-title').textContent = 'O Novo Observador';
+          document.getElementById('ending-desc').textContent = reason === 'altar'
+            ? 'Você ativou o Altar Central sem ler todos os registros. As velas se apagam para sempre, e sua silhueta permanece parada entre as árvores, esperando o próximo visitante.'
+            : 'O Observador o alcançou na escuridão. Os sons da floresta cessam e, ao longe, um novo par de olhos acende atrás do portão enferrujado.';
+          endingScreen.classList.remove('hidden');
+          endingScreen.classList.add('flex');
+          damageFlash.style.opacity = '0';
+          fadeOverlay.style.opacity = '0';
+          hud.classList.add('hidden');
+        }, 950);
+      }
+
+      function saveGame() {
+        localStorage.setItem(SAVE_KEY, JSON.stringify({
+          pos: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+          yaw: state.yaw,
+          pitch: state.pitch,
+          battery: state.battery,
+          keys: state.keys,
+          relics: state.relics,
+          hasOffering: state.hasOffering,
+          docsRead: state.docsRead,
+          eventsTriggered: state.eventsTriggered
+        }));
+        btnContinue.disabled = false;
+      }
+
+      function loadGame() {
+        const raw = localStorage.getItem(SAVE_KEY);
+        if (!raw) return false;
+        try {
+          const data = JSON.parse(raw);
+          camera.position.set(data.pos.x, data.pos.y, data.pos.z);
+          state.yaw = data.yaw || 0;
+          state.pitch = data.pitch || 0;
+          state.battery = data.battery ?? 100;
+          state.keys = data.keys || { hasShedKey: false, hasSecretKey: false };
+          state.relics = data.relics || { lua: false, calice: false, totem: false };
+          state.hasOffering = Boolean(data.hasOffering);
+          state.docsRead = data.docsRead || {};
+          state.eventsTriggered = data.eventsTriggered || {};
+          updateObjective();
+          return true;
+        } catch {
+          return false;
+        }
+      }
+
+      // ============================================================
+      // 10. CONTROLS, POINTER LOCK & 180-DEGREE SNAP FIX
+      // ============================================================
+      const keysDown = {};
+      window.addEventListener('keydown', (e) => {
+        keysDown[e.code] = true;
+        if (e.code === 'ControlLeft' || e.code === 'ControlRight') state.crouching = true;
+        if (state.mode === 'playing') {
+          if (e.code === 'KeyF') {
+            state.flashlightOn = !state.flashlightOn;
+            audio.playPickup();
+          } else if (e.code === 'KeyE') {
+            tryInteract();
+          } else if (e.code === 'KeyI') {
+            openInventory();
+          } else if (e.code === 'Escape') {
+            pauseGame();
+          }
+        } else if (state.mode === 'inventory' && (e.code === 'Escape' || e.code === 'KeyI')) {
+          closeInventory();
+        } else if (state.mode === 'paused' && e.code === 'Escape') {
+          resumeGame();
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        keysDown[e.code] = false;
+        if (e.code === 'ControlLeft' || e.code === 'ControlRight') state.crouching = false;
+      });
+
+      // BUG FIX: ignore initial mouse spike frames when pointer lock activates
+      document.addEventListener('pointerlockchange', () => {
+        if (document.pointerLockElement === canvas) {
+          state.ignoreMouseFrames = 2;
+        }
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        if (state.mode !== 'playing' || document.pointerLockElement !== canvas) return;
+        if (state.ignoreMouseFrames > 0) {
+          state.ignoreMouseFrames--;
+          return;
+        }
+        if (Math.abs(e.movementX) > 120 || Math.abs(e.movementY) > 120) return;
+        const dx = Math.max(-60, Math.min(60, e.movementX));
+        const dy = Math.max(-60, Math.min(60, e.movementY));
+        const sens = 0.0022 * settings.sensitivity;
+        state.yaw -= dx * sens;
+        state.pitch = THREE.MathUtils.clamp(state.pitch - dy * sens, -1.35, 1.35);
+      });
+
+      canvas.addEventListener('click', () => {
+        if (state.mode === 'playing' && document.pointerLockElement !== canvas) {
+          canvas.requestPointerLock?.();
+        }
+      });
+
+      // Buttons
+      function startGame(isContinue) {
+        audio.init();
+        audio.mutedForEnding = false;
+        if (!isContinue) {
+          camera.position.set(0, 1.72, 42);
+          state.yaw = 0;
+          state.pitch = 0;
+          state.velX = 0;
+          state.velZ = 0;
+          state.battery = 100;
+          state.stamina = 100;
+          state.keys = { hasShedKey: false, hasSecretKey: false };
+          state.relics = { lua: false, calice: false, totem: false };
+          state.hasOffering = false;
+          state.docsRead = {};
+          state.eventsTriggered = {};
+          state.candlesOut = false;
+          hideEntity();
+        } else {
+          loadGame();
+        }
+        updateObjective();
+        menuScreen.classList.add('hidden');
+        hud.classList.remove('hidden');
+        state.mode = 'playing';
+        canvas.requestPointerLock?.();
+      }
+
+      function pauseGame() {
+        state.mode = 'paused';
+        document.exitPointerLock?.();
+        pauseScreen.classList.remove('hidden');
+        pauseScreen.classList.add('flex');
+      }
+
+      function resumeGame() {
+        pauseScreen.classList.add('hidden');
+        pauseScreen.classList.remove('flex');
+        state.mode = 'playing';
+        canvas.requestPointerLock?.();
+      }
+
+      function openInventory() {
+        state.mode = 'inventory';
+        document.exitPointerLock?.();
+        renderInventory();
+        inventoryScreen.classList.remove('hidden');
+        inventoryScreen.classList.add('flex');
+      }
+
+      function closeInventory() {
+        inventoryScreen.classList.add('hidden');
+        inventoryScreen.classList.remove('flex');
+        state.mode = 'playing';
+        canvas.requestPointerLock?.();
+      }
+
+      document.getElementById('btn-new-game').addEventListener('click', () => startGame(false));
+      document.getElementById('btn-continue').addEventListener('click', () => startGame(true));
+      document.getElementById('btn-resume').addEventListener('click', resumeGame);
+      document.getElementById('btn-pause-inv').addEventListener('click', () => {
+        pauseScreen.classList.add('hidden');
+        pauseScreen.classList.remove('flex');
+        openInventory();
+      });
+      document.getElementById('btn-hud-inv').addEventListener('click', openInventory);
+      document.getElementById('btn-inv-close').addEventListener('click', closeInventory);
+      document.getElementById('btn-doc-close').addEventListener('click', () => {
+        docScreen.classList.add('hidden');
+        docScreen.classList.remove('flex');
+        state.mode = 'playing';
+        canvas.requestPointerLock?.();
+      });
+      document.getElementById('btn-save-quit').addEventListener('click', () => {
+        saveGame();
+        pauseScreen.classList.add('hidden');
+        pauseScreen.classList.remove('flex');
+        hud.classList.add('hidden');
+        menuScreen.classList.remove('hidden');
+        state.mode = 'menu';
+      });
+      document.getElementById('btn-ending-menu').addEventListener('click', () => {
+        endingScreen.classList.add('hidden');
+        endingScreen.classList.remove('flex');
+        menuScreen.classList.remove('hidden');
+        state.mode = 'menu';
+      });
+
+      // Settings modal
+      function openSettings(fromMode) {
+        state.previousMode = fromMode;
+        settingsScreen.classList.remove('hidden');
+        settingsScreen.classList.add('flex');
+      }
+      document.getElementById('btn-open-settings').addEventListener('click', () => openSettings('menu'));
+      document.getElementById('btn-pause-settings').addEventListener('click', () => {
+        pauseScreen.classList.add('hidden');
+        pauseScreen.classList.remove('flex');
+        openSettings('paused');
+      });
+      document.getElementById('btn-settings-close').addEventListener('click', () => {
+        settingsScreen.classList.add('hidden');
+        settingsScreen.classList.remove('flex');
+        if (state.previousMode === 'paused') {
+          pauseScreen.classList.remove('hidden');
+          pauseScreen.classList.add('flex');
+        }
+      });
+
+      const volSlider = document.getElementById('setting-volume');
+      const sensSlider = document.getElementById('setting-sens');
+      const qualSelect = document.getElementById('setting-quality');
+      const rainCheck = document.getElementById('setting-rain');
+      volSlider.value = Math.round(settings.volume * 100);
+      sensSlider.value = settings.sensitivity;
+      qualSelect.value = settings.quality;
+      rainCheck.checked = Boolean(settings.rain);
+      document.getElementById('vol-val').textContent = `${volSlider.value}%`;
+      document.getElementById('sens-val').textContent = `${settings.sensitivity.toFixed(1)}x`;
+
+      volSlider.addEventListener('input', () => {
+        const v = Number(volSlider.value) / 100;
+        document.getElementById('vol-val').textContent = `${volSlider.value}%`;
+        audio.setVolume(v);
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+      });
+      sensSlider.addEventListener('input', () => {
+        settings.sensitivity = Number(sensSlider.value);
+        document.getElementById('sens-val').textContent = `${settings.sensitivity.toFixed(1)}x`;
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+      });
+      qualSelect.addEventListener('change', () => {
+        settings.quality = qualSelect.value;
+        renderer.shadowMap.enabled = settings.quality === 'high';
+        renderer.setPixelRatio(settings.quality === 'low' ? 1 : Math.min(window.devicePixelRatio, 2));
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+      });
+      rainCheck.addEventListener('change', () => {
+        settings.rain = rainCheck.checked;
+        rainSystem.visible = settings.rain;
+        audio.setRain(settings.rain);
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+      });
+
+      // ============================================================
+      // 11. INTERACTION RAYCAST & SCRIPTED JUMPSCARES
+      // ============================================================
+      const raycaster = new THREE.Raycaster();
+      let currentTarget = null;
+
+      function updateInteractTarget() {
+        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+        const meshes = interactables.filter(it => it.mesh.visible).map(it => it.mesh);
+        const hits = raycaster.intersectObjects(meshes, false);
+        if (hits.length > 0 && hits[0].distance < 3.6) {
+          currentTarget = interactables.find(it => it.mesh === hits[0].object);
+          crosshair.classList.add('active');
+          interactPrompt.innerHTML = `Pressione <span class="font-bold text-amber-400">[E]</span> — ${currentTarget.label}`;
+          interactPrompt.classList.remove('hidden');
+        } else {
+          currentTarget = null;
+          crosshair.classList.remove('active');
+          interactPrompt.classList.add('hidden');
+        }
+      }
+
+      function tryInteract() {
+        if (currentTarget && currentTarget.onInteract) {
+          state.interactAnimTimer = 0.45;
+          currentTarget.onInteract();
+        }
+      }
+
+      function checkScriptedScares() {
+        const px = camera.position.x;
+        const pz = camera.position.z;
+
+        if (!state.eventsTriggered.gateApparition && pz < 36 && pz > 29) {
+          state.eventsTriggered.gateApparition = true;
+          showEntityAt(1.5, 16, 'observing', 5.5);
+        }
+        if (!state.eventsTriggered.houseSlam && px < -13.5 && Math.abs(pz - 4) < 5) {
+          state.eventsTriggered.houseSlam = true;
+          houseFrontDoor.isOpen = false;
+          audio.playDoorSlam(houseFrontDoor.pivot.position);
+          state.shakeIntensity = 0.22;
+          showToast('A porta bateu com força atrás de você...');
+        }
+        if (!state.eventsTriggered.whisper && Math.hypot(px, pz) < 9.5) {
+          state.eventsTriggered.whisper = true;
+          audio.playWhisperBehind();
+          audio.playHeavyBreathing();
+          state.shakeIntensity = 0.14;
+        }
+        if (!state.eventsTriggered.candlesOut && Math.hypot(px, pz) < 5.5) {
+          state.eventsTriggered.candlesOut = true;
+          state.candlesOut = true;
+          state.candlesOutTimer = 4.0;
+          audio.playWhisperBehind();
+          showToast('As velas se apagaram...');
+        }
+        if (!state.eventsTriggered.puddleScare && Math.hypot(px - 4.5, pz - 5.2) < 4.5) {
+          state.eventsTriggered.puddleScare = true;
+          showEntityAt(4.5, 1.2, 'observing', 2.4);
+          audio.playHeavyBreathing();
+          state.shakeIntensity = 0.16;
+        }
+        // Trigger chase when player has collected all 3 relics
+        const relicsCount = Object.values(state.relics).filter(Boolean).length;
+        if (!state.eventsTriggered.finalChase && relicsCount === 3) {
+          state.eventsTriggered.finalChase = true;
+          showEntityAt(0, -14, 'chasing', 999);
+          showToast('O Observador está caçando você! Vá ao Altar Central!');
+        }
+      }
+
+      // ============================================================
+      // 12. MAIN ANIMATION LOOP
+      // ============================================================
+      const clock = new THREE.Clock();
+
+      function animate() {
+        requestAnimationFrame(animate);
+        const dt = Math.min(clock.getDelta(), 0.05);
+        state.time += dt;
+
+        // Doors smooth swing
+        for (let i = 0; i < doors.length; i++) {
+          const d = doors[i];
+          const targetRot = d.baseRot + (d.isOpen ? -Math.PI / 2.1 : 0);
+          d.pivot.rotation.y += (targetRot - d.pivot.rotation.y) * Math.min(1, dt * 6);
+        }
+
+        // Candles flicker
+        if (state.candlesOut) {
+          state.candlesOutTimer -= dt;
+          if (state.candlesOutTimer <= 0) state.candlesOut = false;
+        }
+        for (let i = 0; i < candleLights.length; i++) {
+          const c = candleLights[i];
+          if (state.candlesOut) {
+            c.light.intensity = 0;
+            c.flame.visible = false;
+          } else {
+            c.flame.visible = true;
+            c.light.intensity = c.baseIntensity * (0.86 + Math.sin(state.time * 9 + c.phase) * 0.14);
+          }
+        }
+
+        // Swaying Terreiro fabrics
+        for (let i = 0; i < swayFabrics.length; i++) {
+          const sf = swayFabrics[i];
+          sf.mesh.rotation.x = sf.baseRotX + Math.sin(state.time * 1.8 + sf.phase) * 0.12;
+        }
+
+        // Rising smoke
+        const sAttr = smokeGeo.attributes.position;
+        for (let i = 0; i < smokeCount; i++) {
+          let sy = sAttr.getY(i) + dt * 0.65;
+          if (sy > 4.6) sy = 0.4;
+          sAttr.setY(i, sy);
+        }
+        sAttr.needsUpdate = true;
+
+        // Dust / fireflies
+        particles.rotation.y = state.time * 0.025;
+
+        // Rain
+        if (rainSystem.visible) {
+          const rAttr = rainGeo.attributes.position;
+          for (let i = 0; i < rainCount; i++) {
+            let ry = rAttr.getY(i) - dt * 22;
+            if (ry < 0) ry = 20;
+            rAttr.setY(i, ry);
+          }
+          rAttr.needsUpdate = true;
+          rainSystem.position.x = camera.position.x;
+          rainSystem.position.z = camera.position.z;
+        }
+
+        // Animated 3D Chicken
+        chickenAngle += dt * 0.55;
+        const cx = 11.5 + Math.cos(chickenAngle) * 1.6;
+        const cz = -2.5 + Math.sin(chickenAngle) * 1.4;
+        chickenGroup.position.set(cx, Math.abs(Math.sin(state.time * 7)) * 0.03, cz);
+        chickenGroup.rotation.y = -chickenAngle;
+        cHead.rotation.x = Math.max(0, Math.sin(state.time * 4.5)) * 0.35;
+        chickenCluckTimer -= dt;
+        if (chickenCluckTimer <= 0 && state.mode === 'playing') {
+          chickenCluckTimer = 4.5 + Math.random() * 5;
+          audio.playChickenCluck(chickenGroup.position);
+        }
+
+        if (state.mode === 'menu') {
+          const ang = state.time * 0.14;
+          camera.position.set(Math.sin(ang) * 14, 3.6 + Math.sin(ang * 2) * 0.35, Math.cos(ang) * 14);
+          camera.lookAt(0, 1.2, 0);
+          flashlight.intensity = 0;
+          playerBody.visible = false;
+        } else if (state.mode === 'playing') {
+          playerBody.visible = true;
+
+          // Movement with inertia
+          const forward = new THREE.Vector3(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
+          const right = new THREE.Vector3(Math.cos(state.yaw), 0, -Math.sin(state.yaw));
+          const move = new THREE.Vector3();
+          if (keysDown.KeyW) move.add(forward);
+          if (keysDown.KeyS) move.sub(forward);
+          if (keysDown.KeyD) move.add(right);
+          if (keysDown.KeyA) move.sub(right);
+
+          const isMoving = move.lengthSq() > 0;
+          state.sprinting = isMoving && (keysDown.ShiftLeft || keysDown.ShiftRight) && !state.crouching && state.stamina > 4;
+          state.stamina = state.sprinting ? Math.max(0, state.stamina - dt * 24) : Math.min(100, state.stamina + dt * 16);
+
+          const speed = state.crouching ? 2.6 : state.sprinting ? 7.0 : 4.4;
+          const targetVelX = isMoving ? move.normalize().x * speed : 0;
+          const targetVelZ = isMoving ? move.normalize().z * speed : 0;
+          const accel = isMoving ? 10 : 8;
+          state.velX += (targetVelX - state.velX) * Math.min(1, dt * accel);
+          state.velZ += (targetVelZ - state.velZ) * Math.min(1, dt * accel);
+
+          const nx = camera.position.x + state.velX * dt;
+          const nz = camera.position.z + state.velZ * dt;
+          if (!checkCollision(nx, camera.position.z)) camera.position.x = nx;
+          if (!checkCollision(camera.position.x, nz)) camera.position.z = nz;
+
+          if (isMoving) {
+            state.bobTime += dt * (state.sprinting ? 14 : state.crouching ? 6 : 9.5);
+            state.stepAccumulator += dt * (state.sprinting ? 2.8 : state.crouching ? 1.1 : 1.8);
+            if (state.stepAccumulator >= 1) {
+              state.stepAccumulator = 0;
+              audio.playFootstep(getSurfaceAt(camera.position.x, camera.position.z));
+            }
+          }
+
+          const targetHeight = state.crouching ? 1.05 : 1.72;
+          const bobOffset = isMoving ? Math.sin(state.bobTime) * 0.045 : Math.sin(state.time * 1.4) * 0.012;
+          camera.position.y += (targetHeight + bobOffset - camera.position.y) * Math.min(1, dt * 10);
+
+          // Camera shake
+          let sx = 0, sy = 0;
+          if (state.shakeIntensity > 0.002) {
+            sx = (Math.random() - 0.5) * state.shakeIntensity;
+            sy = (Math.random() - 0.5) * state.shakeIntensity;
+            state.shakeIntensity *= Math.pow(0.08, dt);
+          }
+          camera.rotation.set(state.pitch + sy, state.yaw + sx, 0, 'YXZ');
+
+          // Sync visible 3D body rig
+          playerBody.position.set(camera.position.x, state.crouching ? -0.35 : 0, camera.position.z);
+          playerBody.rotation.y = state.yaw;
+          const legSwing = isMoving ? Math.sin(state.bobTime) * 0.48 : 0;
+          legLGroup.rotation.x = legSwing;
+          legRGroup.rotation.x = -legSwing;
+          rightArmGroup.position.y = -0.26 + Math.sin(state.time * 1.8) * 0.008 + (isMoving ? Math.sin(state.bobTime) * 0.018 : 0);
+          if (state.interactAnimTimer > 0) {
+            state.interactAnimTimer -= dt;
+            leftArmGroup.position.z = -0.14 - Math.sin((state.interactAnimTimer / 0.45) * Math.PI) * 0.28;
+          } else {
+            leftArmGroup.position.z = -0.14;
+          }
+
+          // Flashlight battery
+          if (state.flashlightOn && state.battery > 0) {
+            state.battery = Math.max(0, state.battery - dt * 0.85);
+            flashlight.intensity = state.battery < 15 && Math.random() < 0.08 ? 0.6 : 3.2;
+          } else {
+            flashlight.intensity = 0;
+          }
+
+          batteryBar.style.width = `${state.battery.toFixed(0)}%`;
+          batteryPct.textContent = `${state.battery.toFixed(0)}%`;
+          staminaBar.style.width = `${state.stamina.toFixed(0)}%`;
+          staminaPct.textContent = `${state.stamina.toFixed(0)}%`;
+
+          updateInteractTarget();
+          checkScriptedScares();
+
+          // Entity AI update
+          if (entityGroup.visible) {
+            entityGroup.lookAt(camera.position.x, 0, camera.position.z);
+            torso.rotation.z = Math.sin(state.time * 2.2) * 0.05;
+            torso.scale.set(1 + Math.sin(state.time * 1.7) * 0.04, 1, 1 + Math.sin(state.time * 1.7) * 0.04);
+            head.rotation.z = Math.sin(state.time * 6.5) > 0.92 ? 0.28 : Math.sin(state.time * 1.3) * 0.08;
+            const dist = Math.hypot(camera.position.x - entityGroup.position.x, camera.position.z - entityGroup.position.z);
+
+            if (state.entityState === 'observing') {
+              state.entityTimer -= dt;
+              if (state.entityTimer <= 0 || dist < 6.5) hideEntity();
+            } else if (state.entityState === 'chasing') {
+              const dirX = (camera.position.x - entityGroup.position.x) / Math.max(0.01, dist);
+              const dirZ = (camera.position.z - entityGroup.position.z) / Math.max(0.01, dist);
+              const chaseSpeed = 3.15;
+              const enx = entityGroup.position.x + dirX * chaseSpeed * dt;
+              const enz = entityGroup.position.z + dirZ * chaseSpeed * dt;
+              if (!checkCollision(enx, entityGroup.position.z, 0.35)) entityGroup.position.x = enx;
+              if (!checkCollision(entityGroup.position.x, enz, 0.35)) entityGroup.position.z = enz;
+              if (dist < 1.65) triggerBadEnding('caught');
+            }
+          }
+        }
+
+        renderer.render(scene, camera);
+      }
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      window.addEventListener('load', () => {
+        animate();
+      });
+    })();
+  </script>
+</body>
+</html>
